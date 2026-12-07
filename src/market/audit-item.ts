@@ -5,7 +5,7 @@ import { found,check } from '../core/validate.js';
 interface Event {
   at: number;
   kind: 'loan'|'return'|'forfeit'|'dispatch'|'receive'|'recall'|'wash-start'|
-    'wash-finish'|'isolation'|'resolution';
+    'wash-finish'|'isolation'|'resolution'|'condition'|'review'|'review-decision';
   reference: string;
   station: string;
   detail?: string;
@@ -23,6 +23,23 @@ export function cupTimeline(state:State,who:Actor,cupId:string,from:number,until
     }
     const forfeit=Object.values(state.payments).find(row=>row.loanId===loan.id&&row.kind==='forfeit');
     if(forfeit) entries.push({at:forfeit.at,kind:'forfeit',reference:loan.id,station:forfeit.stationId});
+  }
+  for(const condition of Object.values(state.conditions).filter(row=>row.cupId===cupId)) {
+    entries.push({
+      at:condition.at,kind:'condition',reference:condition.id,station:condition.stationId,
+      detail:condition.parts.map(p=>p.part+':'+p.grade+'/'+p.deduction).join(',')+
+        ' 暂扣'+condition.withheld
+    });
+    const review=condition.reviewId?state.reviews[condition.reviewId]:undefined;
+    if(review) {
+      entries.push({at:review.appliedAt,kind:'review',reference:review.id,station:review.stationId,
+        detail:review.reason});
+      if(review.decidedAt!==undefined) {
+        entries.push({at:review.decidedAt,kind:'review-decision',reference:review.id,
+          station:review.bookingStationId??review.stationId,
+          detail:review.decision+' 维持'+(review.upheldCents??0)+' 追加退'+(review.releasedCents??0)});
+      }
+    }
   }
   for(const transfer of Object.values(state.transfers).filter(row=>row.items.includes(cupId))) {
     entries.push({at:transfer.createdAt,kind:'dispatch',reference:transfer.id,station:transfer.source});

@@ -8,6 +8,7 @@ interface Interval {
   issued: number;
   returns: number;
   forfeited: number;
+  deducted: number;
   outstanding: number;
   outstandingAmount: number;
   averageLoanMinutes: number | null;
@@ -19,8 +20,9 @@ interface Movement {
   at: number;
   amount: number;
   count: number;
-  type: 'issue' | 'return' | 'forfeit';
+  type: 'issue' | 'return' | 'forfeit' | 'deduct';
   duration: number;
+  extra?: boolean;
 }
 
 export function flows(state: State, who: Actor, marketId: string, from: number, until: number, width: number) {
@@ -32,9 +34,22 @@ export function flows(state: State, who: Actor, marketId: string, from: number, 
   const loans=Object.values(state.loans).filter(x=>x.marketId===marketId);
   for(const loan of loans) {
     movements.push({at:loan.issuedAt,amount:loan.amount,count:1,type:'issue',duration:0});
-    if(loan.status==='returned') {
-      movements.push({at:loan.returnedAt!,amount:-loan.amount,count:-1,type:'return',
-        duration:loan.returnedAt!-loan.issuedAt});
+    if(loan.status==='returned' && loan.returnedAt!==undefined) {
+      const refunds=Object.values(state.payments)
+        .filter(row=>row.loanId===loan.id && row.kind==='refund')
+        .sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id));
+      const primary=refunds.find(row=>row.id===loan.refundId) ?? refunds[0];
+      movements.push({
+        at:loan.returnedAt,amount:-(primary?.amount??0),count:-1,type:'return',
+        duration:loan.returnedAt-loan.issuedAt
+      });
+      for(const row of refunds.filter(row=>row.id!==primary?.id)) {
+        movements.push({at:row.at,amount:-row.amount,count:0,type:'return',duration:0,extra:true});
+      }
+      for(const row of Object.values(state.payments)
+        .filter(p=>p.loanId===loan.id && p.kind==='deduct')) {
+        movements.push({at:row.at,amount:-row.amount,count:0,type:'deduct',duration:0});
+      }
     }
     if(loan.status==='forfeited') {
       const row=Object.values(state.payments).find(x=>x.loanId===loan.id&&x.kind==='forfeit');
@@ -42,7 +57,7 @@ export function flows(state: State, who: Actor, marketId: string, from: number, 
       movements.push({at:row.at,amount:-loan.amount,count:-1,type:'forfeit',duration:0});
     }
   }
-  movements.sort((a,b)=>a.at-b.at);
+  movements.sort((a,b)=>a.at-b.at || a.type.localeCompare(b.type));
   const washBatches=Object.values(state.washes).filter(x=>x.marketId===marketId&&x.status==='complete')
     .sort((a,b)=>a.finishedAt!-b.finishedAt!);
   let cursor=0;
@@ -59,7 +74,7 @@ export function flows(state: State, who: Actor, marketId: string, from: number, 
   const opening={count:outstanding,amount:outstandingAmount};
   for(let start=from;start<until;start+=width) {
     const end=Math.min(until,start+width);
-    const interval: Interval={from:start,until:end,issued:0,returns:0,forfeited:0,
+    const interval: Interval={from:start,until:end,issued:0,returns:0,forfeited:0,deducted:0,
       outstanding,outstandingAmount,averageLoanMinutes:null,washes:0,usable:0,isolated:0};
     let minutes=0;
     while(cursor<movements.length&&movements[cursor].at<end) {
@@ -67,10 +82,11 @@ export function flows(state: State, who: Actor, marketId: string, from: number, 
       outstanding+=row.count;
       outstandingAmount+=row.amount;
       if(row.type==='issue') interval.issued++;
-      if(row.type==='return') {
+      if(row.type==='return' && !row.extra) {
         interval.returns++;
         minutes+=row.duration;
       }
+      if(row.type==='deduct') interval.deducted++;
       if(row.type==='forfeit') interval.forfeited++;
     }
     while(washing<washBatches.length&&washBatches[washing].finishedAt!<end) {

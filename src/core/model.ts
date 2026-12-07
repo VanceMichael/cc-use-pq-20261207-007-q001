@@ -45,6 +45,81 @@ export interface Cup {
   transferId?: string;
   batchId?: string;
 }
+export type CupPart = 'rim' | 'lid' | 'body';
+export const CUP_PARTS: readonly CupPart[] = ['rim', 'lid', 'body'];
+export const PART_LABELS: Record<CupPart, string> = { rim: '杯口', lid: '杯盖', body: '杯身' };
+export type ConditionDisposition = 'wash' | 'quarantine';
+export type ConditionState = 'held' | 'reviewing' | 'settled';
+export type ReviewState = 'pending' | 'decided';
+export type ReviewDecision = 'uphold' | 'release' | 'partial';
+
+export interface DamageRule {
+  part: CupPart;
+  grade: string;
+  deduction: number;
+  quarantine: boolean;
+}
+export interface DamageStandard {
+  id: string;
+  marketId: string;
+  kind: string;
+  noticeRef: string;
+  rules: DamageRule[];
+  publishedAt: number;
+  revision: number;
+}
+export interface ConditionPart {
+  part: CupPart;
+  grade: string;
+  note?: string;
+  deduction: number;
+  quarantine: boolean;
+}
+export interface ConditionReport {
+  id: string;
+  marketId: string;
+  loanId: string;
+  cupId: string;
+  stationId: string;
+  customerRef: string;
+  at: number;
+  standardId: string;
+  standardNoticeRef: string;
+  parts: ConditionPart[];
+  assessed: number;
+  withheld: number;
+  refundedAtReturn: number;
+  disposition: ConditionDisposition;
+  incidentId?: string;
+  reviewId?: string;
+  state: ConditionState;
+  revision: number;
+}
+export interface Review {
+  id: string;
+  marketId: string;
+  loanId: string;
+  conditionId: string;
+  stationId: string;
+  customerRef: string;
+  reason: string;
+  state: ReviewState;
+  appliedAt: number;
+  revision: number;
+  decidedAt?: number;
+  decision?: ReviewDecision;
+  upheldCents?: number;
+  releasedCents?: number;
+  bookingStationId?: string;
+  refundPaymentId?: string;
+  deductPaymentId?: string;
+  finding?: string;
+}
+export interface LoanTerms {
+  standardId: string;
+  noticeRef: string;
+  rules: DamageRule[];
+}
 export interface Loan {
   id: string;
   marketId: string;
@@ -60,6 +135,8 @@ export interface Loan {
   returnStation?: string;
   returnedAt?: number;
   refundId?: string;
+  conditionId?: string;
+  terms?: LoanTerms;
 }
 export interface Payment {
   id: string;
@@ -68,7 +145,7 @@ export interface Payment {
   stationId: string;
   amount: number;
   at: number;
-  kind: 'deposit' | 'refund' | 'forfeit';
+  kind: 'deposit' | 'refund' | 'forfeit' | 'deduct';
   reference: string;
 }
 export interface Transfer {
@@ -114,6 +191,7 @@ export interface Closing {
   deposits: number;
   refunds: number;
   forfeits: number;
+  deductions: number;
   counted: number;
   variance: number;
   payments: string[];
@@ -126,6 +204,9 @@ export interface State {
   cups: Record<string,Cup>;
   loans: Record<string,Loan>;
   payments: Record<string,Payment>;
+  damageStandards: Record<string,DamageStandard>;
+  conditions: Record<string,ConditionReport>;
+  reviews: Record<string,Review>;
   transfers: Record<string,Transfer>;
   washes: Record<string,WashBatch>;
   incidents: Record<string,Incident>;
@@ -146,6 +227,9 @@ export function empty(): State {
     cups: {},
     loans: {},
     payments: {},
+    damageStandards: {},
+    conditions: {},
+    reviews: {},
     transfers: {},
     washes: {},
     incidents: {},

@@ -3,6 +3,7 @@ import { draftMerchantBill,merchantStatement } from '../finance/merchant.js';
 import { recallDesk } from '../fulfillment/recall.js';
 import { closingDesk } from '../market/handover.js';
 import { inventorySales,pickupDesk,receipt,settlementSales,checkSales } from '../sales/queries.js';
+import { loanSettlementDesk,returnDesk,reviewBoard,depositLedger } from '../sales/review.js';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Actor } from '../core/model.js';
@@ -125,6 +126,20 @@ function query(service:Service,user:Actor,url:URL):unknown {
     case 'stations/inventory':
       queryArgs(args,[]);
       return stationInventory(state,user,objectId);
+    case 'stations/return-desk':
+    case 'stations/review-desk':
+    case 'stations/returns':
+    case 'stations/reviews':
+    case 'stations/conditions':
+      queryArgs(args,[]);
+      return returnDesk(state,user,objectId);
+    case 'markets/reviews':
+      queryArgs(args,[]);
+      return reviewBoard(state,user,objectId);
+    case 'markets/deposits':
+    case 'markets/deposit-ledger':
+      queryArgs(args,[]);
+      return depositLedger(state,user,objectId);
     case 'stations/transfers': {
       queryArgs(args,['pending']);
       const pending=args.get('pending');
@@ -155,6 +170,9 @@ function query(service:Service,user:Actor,url:URL):unknown {
     case 'loans/status':
       queryArgs(args,['customer']);
       return loanStatus(state,user,objectId,args.get('customer')??'');
+    case 'loans/settlement':
+      queryArgs(args,['customer']);
+      return loanSettlementDesk(state,user,objectId,args.get('customer')??'');
     default:
       throw new BusinessError('not_found','未知查询入口',404);
   }

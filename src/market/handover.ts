@@ -14,12 +14,15 @@ export function closingDesk(state:State,who:Actor,marketId:string) {
   const washes=relevant(state.washes).filter(row=>row.status==='washing');
   const incidents=relevant(state.incidents).filter(row=>row.state==='open');
   const recalls=relevant(state.recalls).filter(row=>row.state==='open');
+  const reviews=relevant(state.reviews).filter(row=>row.state==='pending');
+  const holds=relevant(state.conditions).filter(row=>row.state!=='settled');
   const closed=new Set(relevant(state.closings).flatMap(row=>row.payments));
   const payments=relevant(state.payments).filter(row=>!closed.has(row.id));
   const trading=relevant(state.stations).filter(row=>row.kind==='vendor')
     .flatMap(row=>unbilledTrading(state,row.id));
   const mayClose=market.status==='open'&&state.clock>=market.ends&&
-    [loans,orders,transfers,washes,incidents,recalls,payments,trading].every(rows=>!rows.length);
+    [loans,orders,transfers,washes,incidents,recalls,reviews,holds,payments,trading]
+      .every(rows=>!rows.length);
   return {
     market,
     clock:state.clock,
@@ -31,6 +34,12 @@ export function closingDesk(state:State,who:Actor,marketId:string) {
       washing:washes.map(row=>({batchId:row.id,stationId:row.stationId})),
       incidents:incidents.map(row=>({incidentId:row.id,cupId:row.cupId})),
       recalls:recalls.map(row=>({recallId:row.id,lotId:row.lotId,vendorId:row.vendorId}))
+    },
+    review:{
+      pending:reviews.map(row=>({reviewId:row.id,loanId:row.loanId,conditionId:row.conditionId,
+        stationId:row.stationId,appliedAt:row.appliedAt})),
+      holds:holds.map(row=>({conditionId:row.id,loanId:row.loanId,stationId:row.stationId,
+        cupId:row.cupId,withheld:row.withheld,state:row.state,at:row.at}))
     },
     financial:{
       deposits:payments.map(row=>({stationId:row.stationId,paymentId:row.id,kind:row.kind})),

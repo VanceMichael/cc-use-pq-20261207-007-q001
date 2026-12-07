@@ -34,6 +34,7 @@ export function signClosing(state: State, cmd: Command) {
   const value: Closing={
     id:closingId,stationId,marketId:at.marketId,from,until,
     deposits:draft.deposits,refunds:draft.refunds,forfeits:draft.forfeits,
+    deductions:draft.deductions,
     counted,variance:counted-draft.cashNet,payments:expected.sort(),signedAt:cmd.at
   };
   check(value.variance===0 || cmd.actor.role==='manager',

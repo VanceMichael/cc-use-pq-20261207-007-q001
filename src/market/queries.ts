@@ -1,7 +1,7 @@
 import type { Actor, Cup, State } from '../core/model.js';
 import { manager, station } from '../core/access.js';
 import { check, found } from '../core/validate.js';
-import { depositPosition } from '../finance/ledger.js';
+import { depositPosition, loanSettlement } from '../finance/ledger.js';
 import { planFor } from './catalogue.js';
 
 function bucket() {
@@ -72,5 +72,8 @@ export function loanStatus(state: State, who: Actor, loanId: string, customerRef
   }
   const payments=Object.values(state.payments).filter(x=>x.loanId===loan.id)
     .map(({id,kind,amount,at,stationId})=>({id,kind,amount,at,stationId}));
-  return {loan,payments,overdue:loan.status==='open' && state.clock>loan.dueAt};
+  const condition=loan.conditionId?found(state.conditions,loan.conditionId,'成色登记'):undefined;
+  const review=condition?.reviewId?found(state.reviews,condition.reviewId,'复议单'):undefined;
+  return {loan,payments,overdue:loan.status==='open' && state.clock>loan.dueAt,
+    condition:condition??null,review:review??null,settlement:loanSettlement(state,loan.id)};
 }

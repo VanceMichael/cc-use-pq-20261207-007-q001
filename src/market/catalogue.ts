@@ -89,6 +89,10 @@ export function closeMarket(state: State, cmd: Command) {
     'open_washes','还有洗涤批未结束');
   check(!Object.values(state.incidents).some(x=>x.marketId===market.id && x.state==='open'),
     'open_incidents','还有待处理器具');
+  check(!Object.values(state.reviews).some(x=>x.marketId===market.id && x.state==='pending'),
+    'open_reviews','还有未裁决的押金复议');
+  check(!Object.values(state.conditions).some(x=>x.marketId===market.id && x.state!=='settled'),
+    'open_holds','还有未结清的成色暂扣');
   check(!Object.values(state.orders).some(x=>x.marketId===market.id && x.status==='paid'),
     'open_orders','还有未取或未取消的订单');
   check(!Object.values(state.recalls).some(x=>x.marketId===market.id&&x.state==='open'),

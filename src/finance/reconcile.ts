@@ -1,7 +1,7 @@
 import type { Actor, Cup, Loan, State } from '../core/model.js';
 import { manager } from '../core/access.js';
 import { found } from '../core/validate.js';
-import { depositPosition, aggregate } from './ledger.js';
+import { depositPosition, aggregate, loanSettlement } from './ledger.js';
 
 interface Finding {
   object: string;
@@ -21,23 +21,75 @@ function checkLoan(state: State, loan: Loan, report: Report) {
   }
   const rows=Object.values(state.payments).filter(x=>x.loanId===loan.id);
   const deposits=rows.filter(x=>x.kind==='deposit');
-  const endings=rows.filter(x=>x.kind==='refund' || x.kind==='forfeit');
   if (deposits.length!==1 || deposits[0].amount!==loan.amount ||
     deposits[0].stationId!==vendor.id) {
     report(loan.id,'loan_deposit','押金与借用约定不符');
   }
+  const settlement=loanSettlement(state,loan.id);
   if (loan.status==='open') {
-    if (endings.length || cup.loanId!==loan.id || cup.status!=='issued') {
+    if (rows.some(x=>x.kind!=='deposit') || cup.loanId!==loan.id || cup.status!=='issued') {
       report(loan.id,'open_loan','未结借用与实物及收退流水不一致');
     }
-  } else if (endings.length!==1 ||
-    endings[0].amount!==loan.amount ||
-    endings[0].kind!==(loan.status==='returned'?'refund':'forfeit')) {
-    report(loan.id,'loan_ending','已结借用缺少相符的收退流水');
-  } else if (loan.status==='returned' &&
-    (endings[0].id!==loan.refundId || endings[0].stationId!==loan.returnStation ||
-      endings[0].at!==loan.returnedAt)) {
-    report(loan.id,'refund_relation','退押凭证与归还地点或时间不符');
+    return;
+  }
+  if (loan.status==='forfeited') {
+    const forfeits=rows.filter(x=>x.kind==='forfeit');
+    if (forfeits.length!==1 || forfeits[0].amount!==loan.amount ||
+      settlement.accounted!==loan.amount) {
+      report(loan.id,'loan_ending','已没收借用缺少相符的结清流水');
+    }
+    return;
+  }
+  if (rows.some(x=>x.kind==='forfeit')) {
+    report(loan.id,'loan_ending','已归还借用不应登记没收流水');
+  }
+  if (loan.refundId) {
+    const primary=state.payments[loan.refundId];
+    const condition=loan.conditionId ? state.conditions[loan.conditionId] : undefined;
+    const expectedAmount=condition ? condition.refundedAtReturn : loan.amount;
+    if (!primary || primary.kind!=='refund' || primary.amount!==expectedAmount ||
+      primary.stationId!==loan.returnStation || primary.at!==loan.returnedAt) {
+      report(loan.id,'refund_relation','首笔退押凭证与归还地点、时间或金额不符');
+    }
+  }
+  if (!loan.conditionId) {
+    if (settlement.accounted!==loan.amount) {
+      report(loan.id,'loan_ending','已归还借用缺少与押金相符的全额退押流水');
+    }
+    return;
+  }
+  const condition=state.conditions[loan.conditionId];
+  if (!condition || condition.loanId!==loan.id || condition.cupId!==loan.cupId ||
+    condition.marketId!==loan.marketId) {
+    report(loan.id,'condition_relation','成色登记与借用或杯具不对应');
+    return;
+  }
+  if (condition.refundedAtReturn+condition.withheld!==loan.amount ||
+    condition.withheld!==Math.min(condition.assessed,loan.amount)) {
+    report(condition.id,'condition_totals','成色登记的退款与暂扣合计不等于押金');
+  }
+  if (condition.state==='settled') {
+    if (settlement.accounted!==loan.amount) {
+      report(loan.id,'loan_ending','复议结清后退款与扣减合计仍不等于押金');
+    }
+  } else if (settlement.refunded!==condition.refundedAtReturn || settlement.deducted!==0) {
+    report(condition.id,'condition_money','复议未裁决却出现追加退款或扣减流水');
+  }
+  if (condition.reviewId) {
+    const review=state.reviews[condition.reviewId];
+    if (!review || review.conditionId!==condition.id || review.loanId!==loan.id) {
+      report(condition.id,'review_relation','复议单与成色登记不对应');
+    } else if (condition.state==='settled') {
+      const parts=(review.upheldCents??-1)+(review.releasedCents??-1);
+      if (review.state!=='decided' || parts!==condition.withheld) {
+        report(review.id,'review_settlement','复议裁决金额与暂扣余额不闭合');
+      }
+    } else if (review.state!=='pending') {
+      report(review.id,'review_relation','复议状态与成色登记不一致');
+    }
+  } else if (!(condition.state==='held' && condition.withheld>0) &&
+           !(condition.state==='settled' && condition.withheld===0)) {
+    report(condition.id,'condition_state','成色登记状态与暂扣余额不一致');
   }
 }
 
@@ -109,6 +161,7 @@ function checkPayments(state: State, marketId: string, report: Report) {
     }
     const sums=aggregate(rows);
     if(sums.deposits!==closing.deposits || sums.refunds!==closing.refunds || sums.forfeits!==closing.forfeits ||
+      sums.deductions!==(closing.deductions??0) ||
       closing.counted-sums.cashNet!==closing.variance) {
       report(closing.id,'closing_totals','签账结果不匹配收退凭证');
     }
@@ -145,9 +198,15 @@ export function reconcile(state: State, actor: Actor, marketId: string) {
     }
   }
   checkPayments(state,marketId,report);
-  const held=Object.values(state.loans).filter(x=>x.marketId===marketId && x.status==='open')
-    .reduce((sum,row)=>sum+row.amount,0);
+  const held=Object.values(state.loans).filter(x=>x.marketId===marketId).reduce((sum,loan)=>{
+    if (loan.status==='open') return sum+loan.amount;
+    if (loan.status==='returned' && loan.conditionId) {
+      const condition=state.conditions[loan.conditionId];
+      if (condition && condition.state!=='settled') return sum+condition.withheld;
+    }
+    return sum;
+  },0);
   const ledger=depositPosition(state,marketId);
-  if(held!==ledger.liability) report(marketId,'liability','在借押金与账本余额不一致');
+  if(held!==ledger.liability) report(marketId,'liability','在借与待复议押金和账本余额不一致');
   return {marketId,consistent:findings.length===0,held,ledger,findings};
 }

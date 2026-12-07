@@ -9,6 +9,8 @@ import type { Store } from './core/store.js';
 import { addPlan,addStation,createMarket,openMarket,closeMarket } from './market/catalogue.js';
 import { registerCups,startTransfer,receiveTransfer,cancelTransfer,relocateInventory } from './market/stock.js';
 import { issueCup,returnCup,forfeitLoan } from './sales/loans.js';
+import { applyReview,decideReview } from './sales/review.js';
+import { addDamageStandard } from './market/damage.js';
 import { startWash,finishWash,isolateCup,resolveIncident } from './fulfillment/washing.js';
 import { signClosing } from './finance/closing.js';
 
@@ -31,6 +33,8 @@ const actions=new Map<string,(state:State,cmd:Command)=>Result>([
   ['open-market',openMarket],
   ['close-market',closeMarket],
   ['register-cups',registerCups],
+  ['add-damage-standard',addDamageStandard],
+  ['register-damage-standard',addDamageStandard],
   ['start-transfer',startTransfer],
   ['receive-transfer',receiveTransfer],
   ['cancel-transfer',cancelTransfer],
@@ -38,6 +42,15 @@ const actions=new Map<string,(state:State,cmd:Command)=>Result>([
   ['issue-cup',issueCup],
   ['return-cup',returnCup],
   ['forfeit-loan',forfeitLoan],
+  ['apply-review',applyReview],
+  ['request-review',applyReview],
+  ['open-review',applyReview],
+  ['apply-reconsideration',applyReview],
+  ['decide-review',decideReview],
+  ['resolve-review',decideReview],
+  ['review-decision',decideReview],
+  ['settle-review',decideReview],
+  ['review-refund',decideReview],
   ['start-wash',startWash],
   ['finish-wash',finishWash],
   ['isolate-cup',isolateCup],
